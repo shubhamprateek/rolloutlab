@@ -1,0 +1,118 @@
+"use strict";
+const byId=id=>document.getElementById(id);
+const form=byId("compare-form"), status=byId("status"), results=byId("results");
+const button=byId("compare"), subjectInput=byId("subjects"), filter=byId("change-filter");
+let revision=0, savedReport=null, savedText="";
+const changes={newly_enabled:"Newly enabled",removed:"Removed",stayed_enabled:"Stayed enabled",stayed_disabled:"Stayed disabled"};
+function setStatus(message,error=false){status.textContent=message;status.className=error?"error":"";}
+function invalidate(){
+ revision++;savedReport=null;savedText="";results.hidden=true;
+}
+function generate(){
+ const n=Number(byId("sample-size").value);
+ if(!Number.isInteger(n)||n<1||n>1000){setStatus("Choose an integer sample size from 1 through 1000.",true);return;}
+ const regions=["north","south","east","west"],tiers=["free","pro","enterprise"];
+ subjectInput.value=JSON.stringify(Array.from({length:n},(_,i)=>({
+   id:"demo-"+String(i+1).padStart(4,"0"),region:regions[i%regions.length],tier:tiers[i%tiers.length]
+ })),null,2);
+ invalidate();setStatus("Generated "+n+" synthetic subjects. Compare to see their decisions.");
+}
+function basisPoints(value){
+ // The number input uses decimal strings. Construct exact integer basis points.
+ const match=/^([0-9]{1,3})(?:\.([0-9]{1,2}))?$/.exec(value);
+ if(!match)throw Error("Use a percentage with up to two decimal places, e.g. 12.50.");
+ const n=Number(match[1])*100+Number((match[2]||"").padEnd(2,"0"));
+ if(n>10000)throw Error("Percentage must be 0 through 100.");
+ return n;
+}
+function configuration(side){
+ const rules=[];
+ for(const attribute of ["region","tier"]){
+  const equals=byId(side+"-"+attribute).value;
+  if(equals)rules.push({attribute,equals});
+ }
+ return {flagKey:byId(side+"-key").value,cohortVersion:byId(side+"-version").value,
+  basisPoints:basisPoints(byId(side+"-percent").value),rules};
+}
+function add(parent,tag,value,css){
+ const node=document.createElement(tag);node.textContent=value;
+ if(css)node.className=css;
+ parent.append(node);return node;
+}
+function drawRows(){
+ const target=byId("rows");target.replaceChildren();
+ const matching=savedReport.rows.filter(row=>!filter.value||row.change===filter.value);
+ for(const row of matching){
+  const tr=add(target,"tr","");
+  add(tr,"td",row.subject.id+" · "+row.subject.region+" / "+row.subject.tier);
+  for(const d of [row.before,row.after]){
+   const reason=d.reason==="rule_mismatch"?"rule mismatch: "+d.failedRule:
+     d.enabled?"inside rollout":"outside rollout";
+   add(tr,"td",(d.enabled?"Enabled":"Disabled")+" · bucket "+d.bucket+" · "+reason);
+  }
+  add(tr,"td",changes[row.change]);
+ }
+ byId("visible-count").textContent="Showing "+matching.length+" of "+savedReport.sampleSize+" synthetic subjects.";
+}
+function drawReport(report){
+ byId("scope").textContent=report.sampleSize+" synthetic subjects · "+report.algorithm;
+ byId("bucketing").textContent=report.sameBucketing?
+  "Stable bucketing: both configurations use the same key and cohort version.":
+  "Different key or cohort version: subjects may be re-bucketed.";
+ const s=report.summary,target=byId("counts");
+ target.replaceChildren();
+ const metrics=[
+  ["Eligible before",s.beforeEligible],["Eligible after",s.afterEligible],
+  ["Enabled before",s.beforeEnabled],["Enabled after",s.afterEnabled],
+  ["Newly enabled",s.newlyEnabled],["Removed",s.removed],
+  ["Stayed enabled",s.stayedEnabled],["Stayed disabled",s.stayedDisabled]
+ ];
+ for(const [label,count] of metrics){
+  const item=add(target,"div","","metric");
+  add(item,"span",label);add(item,"strong",String(count));
+ }
+ filter.value="";drawRows();results.hidden=false;
+}
+function validateReport(report,n){
+ if(report?.algorithm!=="rolloutlab-sha256-v1"||report.sampleSize!==n||!Array.isArray(report.rows)||report.rows.length!==n||
+  typeof report.sameBucketing!=="boolean"||!report.summary)throw Error("Unexpected comparison response.");
+ const fields=["beforeEligible","afterEligible","beforeEnabled","afterEnabled","newlyEnabled","removed","stayedEnabled","stayedDisabled"];
+ if(fields.some(key=>!Number.isInteger(report.summary[key])||report.summary[key]<0||report.summary[key]>n))throw Error("Unexpected comparison counts.");
+ for(const row of report.rows){
+  if(typeof row?.subject?.id!=="string"||!Object.hasOwn(changes,row.change)||
+   [row.before,row.after].some(d=>!d||!Number.isInteger(d.bucket)||d.bucket<0||d.bucket>9999||typeof d.eligible!=="boolean"||typeof d.enabled!=="boolean"||!["rule_mismatch","in_rollout","outside_rollout"].includes(d.reason)))
+   throw Error("Unexpected subject decision.");
+ }
+}
+form.addEventListener("input",()=>{invalidate();setStatus("Inputs changed. Compare to refresh the result.");});
+byId("generate").addEventListener("click",generate);
+filter.addEventListener("change",()=>{if(savedReport)drawRows();});
+form.addEventListener("submit",async event=>{
+ event.preventDefault();
+ if(button.disabled)return;
+ invalidate();const started=revision;
+ try{
+  const subjects=JSON.parse(subjectInput.value);
+  if(!Array.isArray(subjects)||subjects.length<1||subjects.length>1000)throw Error("Provide 1 through 1000 synthetic subjects.");
+  // Preserve original subject JSON, including duplicate keys, for API validation.
+  const payload='{"before":'+JSON.stringify(configuration("before"))+',"after":'+JSON.stringify(configuration("after"))+',"subjects":'+subjectInput.value+'}';
+  if(new TextEncoder().encode(payload).length>128*1024)throw Error("Request must be at most 128 KiB.");
+  button.disabled=true;setStatus("Simulating rollout…");
+  const response=await fetch("/api/compare",{method:"POST",headers:{"Content-Type":"application/json"},body:payload});
+  const text=await response.text();
+  if(revision!==started)return;
+  const report=JSON.parse(text);
+  if(!response.ok)throw Error(typeof report?.error==="string"?report.error:"Comparison failed.");
+  validateReport(report,subjects.length);
+  savedReport=report;savedText=text;drawReport(report);setStatus("Comparison ready.");
+ }catch(error){
+  if(revision===started){savedReport=null;savedText="";results.hidden=true;setStatus(error.message||"Comparison failed.",true);}
+ }finally{button.disabled=false;}
+});
+byId("download").addEventListener("click",()=>{
+ if(!savedText)return;
+ const url=URL.createObjectURL(new Blob([savedText],{type:"application/json"}));
+ const link=document.createElement("a");link.href=url;link.download="rolloutlab-report.json";link.click();
+ setTimeout(()=>URL.revokeObjectURL(url),500);
+});
+generate();

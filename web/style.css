@@ -1,0 +1,36 @@
+:root{color-scheme:light;--ink:#142338;--muted:#4c6175;--accent:#164c74;--edge:#d9e3eb;--paper:#fff;--back:#eef4f8;font:16px/1.5 system-ui,sans-serif}
+*{box-sizing:border-box}
+body{margin:0;background:var(--back);color:var(--ink)}
+main{max-width:990px;margin:auto;padding:clamp(1rem,4vw,2.6rem)}
+header{margin-bottom:1.5rem;border-bottom:1px solid var(--edge);padding-bottom:1rem}
+h1{font-size:clamp(2.2rem,8vw,4rem);letter-spacing:-.05em;margin:0}
+h2,p{margin:0 0 .7rem}h2{font-size:1.45rem}
+.eyebrow{text-transform:uppercase;font-size:.78rem;font-weight:750;letter-spacing:.12em;color:var(--accent)}
+section{margin:1rem 0;background:var(--paper);padding:clamp(1rem,3vw,1.5rem);border:1px solid var(--edge);border-radius:16px}
+.config-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+fieldset{min-width:0;border:1px solid var(--edge);border-radius:12px;padding:1rem}
+legend{font-weight:750;color:var(--accent)}
+label{display:block;font-weight:650;min-width:0;margin:.5rem 0}
+input,select,textarea,button{font:inherit;border:1px solid #9cacc0;border-radius:8px;min-height:44px;padding:.55rem .8rem;max-width:100%}
+input,select,textarea{width:100%;display:block;background:#fff;color:inherit;margin-top:.2rem}
+textarea{font:0.88rem/1.45 ui-monospace,monospace;resize:vertical}
+button{background:var(--accent);color:#fff;border:1px solid var(--accent);font-weight:750;cursor:pointer}
+button.secondary{background:#fff;color:var(--accent)}
+button:disabled{opacity:.6;cursor:wait}
+:focus-visible{outline:3px solid #1d7abe;outline-offset:3px}
+.generator,.actions{display:flex;gap:.75rem;align-items:end;flex-wrap:wrap}
+.generator label,.actions label{flex:1 1 13rem}
+.generator button,.actions button{margin:.5rem 0}
+.muted,footer{color:var(--muted);font-size:.93rem}
+.summary-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:.6rem;margin:.8rem 0}
+.metric{border:1px solid var(--edge);border-radius:9px;padding:.7rem;background:#f5f9fc}
+.metric strong{display:block;font-size:1.6rem}
+.table-wrap{overflow:auto;border:1px solid var(--edge);border-radius:9px}
+table{border-collapse:collapse;width:100%;font-size:.9rem;min-width:500px}
+th,td{text-align:left;padding:.65rem;border-bottom:1px solid var(--edge);vertical-align:top}
+th{background:#edf4f9}
+td{overflow-wrap:anywhere}
+#status{font-weight:650;overflow-wrap:anywhere}
+#status.error{color:#a0262d}
+footer{padding:1rem 0}
+@media(max-width:580px){.config-grid{grid-template-columns:1fr}.generator button,.actions button{width:100%}}

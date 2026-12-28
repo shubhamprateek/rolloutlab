@@ -1,0 +1,5 @@
+/rolloutlab
+*.test
+.env
+.env.*
+/coverage.out
