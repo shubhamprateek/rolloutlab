@@ -111,3 +111,59 @@ func TestInvalidInputs(t *testing.T) {
 		}
 	}
 }
+
+func TestSegmentImpactPartitionsSample(t *testing.T) {
+	before, after := cfg(10000), cfg(10000)
+	before.Rules = []rule{{"region", "north"}}
+	after.Rules = []rule{{"tier", "pro"}}
+	subjects := []subject{
+		{"demo-1", "north", "free"}, {"demo-2", "north", "pro"},
+		{"demo-3", "south", "pro"}, {"demo-4", "east", "enterprise"},
+	}
+	got, err := compare(compareInput{Before: before, After: after, Subjects: subjects})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Segments) != 12 {
+		t.Fatalf("got %d segments", len(got.Segments))
+	}
+	want := map[[2]string]summary{
+		{"north", "free"}:      {BeforeEligible: 1, BeforeEnabled: 1, Removed: 1},
+		{"north", "pro"}:       {BeforeEligible: 1, AfterEligible: 1, BeforeEnabled: 1, AfterEnabled: 1, StayedEnabled: 1},
+		{"south", "pro"}:       {AfterEligible: 1, AfterEnabled: 1, NewlyEnabled: 1},
+		{"east", "enterprise"}: {StayedDisabled: 1},
+	}
+	var total int
+	for i, segment := range got.Segments {
+		key := [2]string{segment.Region, segment.Tier}
+		if segment.Region != []string{"north", "south", "east", "west"}[i/3] ||
+			segment.Tier != []string{"free", "pro", "enterprise"}[i%3] {
+			t.Fatalf("unexpected order: %+v", segment)
+		}
+		if segment.Summary != want[key] {
+			t.Fatalf("segment %v: got %+v want %+v", key, segment.Summary, want[key])
+		}
+		s := segment.Summary
+		if segment.SampleSize != s.NewlyEnabled+s.Removed+s.StayedEnabled+s.StayedDisabled {
+			t.Fatalf("segment size mismatch: %+v", segment)
+		}
+		total += segment.SampleSize
+	}
+	if total != len(subjects) || got.Summary != (summary{BeforeEligible: 2, AfterEligible: 2,
+		BeforeEnabled: 2, AfterEnabled: 2, NewlyEnabled: 1, Removed: 1, StayedEnabled: 1, StayedDisabled: 1}) {
+		t.Fatalf("summary mismatch: %+v", got.Summary)
+	}
+	// The entire segment table is independent of input order.
+	for i, j := 0, len(subjects)-1; i < j; i, j = i+1, j-1 {
+		subjects[i], subjects[j] = subjects[j], subjects[i]
+	}
+	reordered, err := compare(compareInput{Before: before, After: after, Subjects: subjects})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range got.Segments {
+		if got.Segments[i] != reordered.Segments[i] {
+			t.Fatal("segment table depends on subject order")
+		}
+	}
+}

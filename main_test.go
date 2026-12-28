@@ -28,7 +28,7 @@ func call(t *testing.T, method, path, contentType, body string) *httptest.Respon
 func TestAPI(t *testing.T) {
 	res := call(t, "POST", "/api/compare", "application/json", validRequest)
 	var out report
-	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &out) != nil || out.Summary.NewlyEnabled != 1 || out.Rows[0].Before.Enabled || !out.Rows[0].After.Enabled {
+	if res.Code != 200 || json.Unmarshal(res.Body.Bytes(), &out) != nil || out.Summary.NewlyEnabled != 1 || len(out.Segments) != 12 || out.Segments[1].Summary.NewlyEnabled != 1 || out.Rows[0].Before.Enabled || !out.Rows[0].After.Enabled {
 		t.Fatalf("bad compare: %d %s", res.Code, res.Body)
 	}
 	for _, x := range []struct {

@@ -29,6 +29,9 @@
 <p role="status" aria-live="polite" id="status"></p>
 <section id="results" hidden aria-labelledby="result-title"><h2 id="result-title">Rollout impact</h2><p id="scope" class="muted"></p><p id="bucketing"></p><div class="summary-grid" id="counts"></div>
 <p class="muted">Counts and observed enabled shares describe this sample only, not exact population percentages. Changing the flag key or cohort version re-buckets subjects; changing targeting can alter eligibility.</p>
+<h3>Impact by region and tier</h3>
+<p class="muted">Each subject appears in exactly one segment. Empty segments have no observed subjects; they do not imply zero population impact.</p>
+<div class="table-wrap" tabindex="0" aria-label="Scrollable region and tier impact table"><table><thead><tr><th scope="col">Segment</th><th scope="col">Sample</th><th scope="col">Eligible before / after</th><th scope="col">Enabled before / after</th><th scope="col">Newly enabled</th><th scope="col">Removed</th></tr></thead><tbody id="segment-rows"></tbody></table></div>
 <div class="actions"><label>View subjects<select id="change-filter"><option value="">All subjects</option><option value="newly_enabled">Newly enabled</option><option value="removed">Removed</option><option value="stayed_enabled">Stayed enabled</option><option value="stayed_disabled">Stayed disabled</option></select></label><button id="download" type="button" class="secondary">Download report JSON</button></div>
 <p role="status" class="muted" id="visible-count"></p>
 <div class="table-wrap" tabindex="0" aria-label="Scrollable subject decision table"><table><thead><tr><th scope="col">Subject</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Change</th></tr></thead><tbody id="rows"></tbody></table></div>

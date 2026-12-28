@@ -3,7 +3,8 @@
 A full-stack Go feature-flag rollout simulator for release engineering practice.
 Compare two configurations against the same synthetic cohort, discover newly
 enabled/removed IDs, inspect bucket and eligibility decisions, and download a
-local JSON report. The server never connects to a real feature-flag service,
+local JSON report, including exact rollout impact for each region-and-tier
+intersection. The server never connects to a real feature-flag service,
 stores request bodies, or collects analytics. Use synthetic IDs and values only.
 
 ## Run locally
@@ -61,7 +62,11 @@ Response includes the algorithm version, both configs, whether bucketing is
 unchanged, sample size, before/after eligible and enabled counts, disjoint
 newly-enabled/removed/stayed-enabled/stayed-disabled counts, and per-subject
 decisions (bucket, eligible/enabled booleans, reason and first failed rule if
-ineligible). Requests are limited to 128 KiB, 1,000 subjects and bounded nesting.
+ineligible). The `segments` array aggregates the same counts and sample size
+for all 12 region/tier intersections, ordered north/south/east/west then
+free/pro/enterprise. Segment totals reconcile to the overall summary. Empty
+segments have zero observations; the dashboard displays a dash rather than
+implying evidence about their population impact. Requests are limited to 128 KiB, 1,000 subjects and bounded nesting.
 Duplicate JSON object keys (including case aliases), duplicate IDs, unknown
 fields, invalid percentages or rules return an error. GET /healthz returns
 process status only. No secrets, authentication or real external integration.
