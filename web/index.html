@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>RolloutLab · Feature Flag Simulator</title>
+<link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
+</head><body><main>
+<header><p class="eyebrow">Release engineering workbench</p><h1>RolloutLab</h1><p>Preview which synthetic users gain or lose a feature when rollout rules change. No production systems are connected.</p></header>
+<form id="compare-form">
+<section><h2>Compare configurations</h2><p class="muted">Percentages apply to eligible subjects only. A flag key and cohort version together determine the stable bucket; a cohort version is not a secret.</p>
+<div class="config-grid">
+<fieldset><legend>Before</legend><label>Flag key<input id="before-key" required maxlength="32" value="checkout-ui"></label>
+<label>Cohort version<input id="before-version" required maxlength="32" value="v1"></label>
+<label>Rollout percentage (0–100)<input id="before-percent" type="number" min="0" max="100" step="0.01" required value="10"></label>
+<label>Region rule<select id="before-region"><option value="">Any</option><option>north</option><option>south</option><option>east</option><option>west</option></select></label>
+<label>Tier rule<select id="before-tier"><option value="">Any</option><option>free</option><option>pro</option><option>enterprise</option></select></label>
+</fieldset>
+<fieldset><legend>After</legend><label>Flag key<input id="after-key" required maxlength="32" value="checkout-ui"></label>
+<label>Cohort version<input id="after-version" required maxlength="32" value="v1"></label>
+<label>Rollout percentage (0–100)<input id="after-percent" type="number" min="0" max="100" step="0.01" required value="30"></label>
+<label>Region rule<select id="after-region"><option value="">Any</option><option>north</option><option>south</option><option>east</option><option>west</option></select></label>
+<label>Tier rule<select id="after-tier"><option value="">Any</option><option>free</option><option>pro</option><option>enterprise</option></select></label>
+</fieldset></div>
+<p class="muted">Rules are exact matches combined with AND. Both configurations use the same submitted subjects.</p></section>
+<section><h2>Synthetic cohort</h2><div class="generator"><label>Sample size (1–1,000)<input id="sample-size" type="number" min="1" max="1000" step="1" value="100"></label><button type="button" class="secondary" id="generate">Generate demo subjects</button></div>
+<label for="subjects">Subjects JSON (editable)</label>
+<textarea id="subjects" rows="7" spellcheck="false" required aria-describedby="sample-help"></textarea>
+<p class="muted" id="sample-help">Use only synthetic IDs beginning with demo-. Allowed regions: north, south, east, west; tiers: free, pro, enterprise. Do not paste customer information or credentials. The simulator does not store inputs or reports.</p>
+<button type="submit" id="compare">Compare rollout</button></section></form>
+<p role="status" aria-live="polite" id="status"></p>
+<section id="results" hidden aria-labelledby="result-title"><h2 id="result-title">Rollout impact</h2><p id="scope" class="muted"></p><p id="bucketing"></p><div class="summary-grid" id="counts"></div>
+<p class="muted">Counts and observed enabled shares describe this sample only, not exact population percentages. Changing the flag key or cohort version re-buckets subjects; changing targeting can alter eligibility.</p>
+<div class="actions"><label>View subjects<select id="change-filter"><option value="">All subjects</option><option value="newly_enabled">Newly enabled</option><option value="removed">Removed</option><option value="stayed_enabled">Stayed enabled</option><option value="stayed_disabled">Stayed disabled</option></select></label><button id="download" type="button" class="secondary">Download report JSON</button></div>
+<p role="status" class="muted" id="visible-count"></p>
+<div class="table-wrap" tabindex="0" aria-label="Scrollable subject decision table"><table><thead><tr><th scope="col">Subject</th><th scope="col">Before</th><th scope="col">After</th><th scope="col">Change</th></tr></thead><tbody id="rows"></tbody></table></div>
+<p class="muted">Buckets range from 0 to 9999. This is RolloutLab's versioned SHA-256 algorithm, not a reproduction of any vendor's hashing.</p>
+</section>
+<footer>RolloutLab · Synthetic simulation only. No accounts, database, analytics or integrations.</footer>
+</main></body></html>

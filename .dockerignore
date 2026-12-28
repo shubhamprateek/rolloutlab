@@ -1,0 +1,6 @@
+.git
+.env
+.env.*
+rolloutlab
+*.test
+coverage.out
