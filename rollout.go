@@ -65,6 +65,15 @@ type summary struct {
 	StayedDisabled int `json:"stayedDisabled"`
 }
 
+// A segment is one intersection of region and tier, including empty segments.
+// The fixed ordering makes reports stable and easy to diff across runs.
+type segmentImpact struct {
+	Region     string  `json:"region"`
+	Tier       string  `json:"tier"`
+	SampleSize int     `json:"sampleSize"`
+	Summary    summary `json:"summary"`
+}
+
 type report struct {
 	Algorithm     string          `json:"algorithm"`
 	Before        config          `json:"before"`
@@ -73,6 +82,7 @@ type report struct {
 	SameBucketing bool            `json:"sameBucketing"`
 	Summary       summary         `json:"summary"`
 	Rows          []comparisonRow `json:"rows"`
+	Segments      []segmentImpact `json:"segments"`
 }
 
 func allowedValue(attribute, value string) bool {
@@ -169,6 +179,44 @@ func evaluate(c config, s subject) decision {
 	return out
 }
 
+func classify(before, after decision) string {
+	switch {
+	case before.Enabled && after.Enabled:
+		return "stayed_enabled"
+	case !before.Enabled && after.Enabled:
+		return "newly_enabled"
+	case before.Enabled && !after.Enabled:
+		return "removed"
+	default:
+		return "stayed_disabled"
+	}
+}
+
+func (s *summary) record(row comparisonRow) {
+	if row.Before.Eligible {
+		s.BeforeEligible++
+	}
+	if row.After.Eligible {
+		s.AfterEligible++
+	}
+	if row.Before.Enabled {
+		s.BeforeEnabled++
+	}
+	if row.After.Enabled {
+		s.AfterEnabled++
+	}
+	switch row.Change {
+	case "stayed_enabled":
+		s.StayedEnabled++
+	case "newly_enabled":
+		s.NewlyEnabled++
+	case "removed":
+		s.Removed++
+	case "stayed_disabled":
+		s.StayedDisabled++
+	}
+}
+
 func compare(in compareInput) (report, error) {
 	if err := validate(in); err != nil {
 		return report{}, err
@@ -176,35 +224,20 @@ func compare(in compareInput) (report, error) {
 	out := report{Algorithm: algorithm, Before: in.Before, After: in.After, SampleSize: len(in.Subjects),
 		SameBucketing: in.Before.FlagKey == in.After.FlagKey && in.Before.CohortVersion == in.After.CohortVersion,
 		Rows:          make([]comparisonRow, 0, len(in.Subjects))}
-	for _, s := range in.Subjects {
-		a, b := evaluate(in.Before, s), evaluate(in.After, s)
-		if a.Eligible {
-			out.Summary.BeforeEligible++
+	segmentIndex := make(map[[2]string]int, 12)
+	for _, region := range []string{"north", "south", "east", "west"} {
+		for _, tier := range []string{"free", "pro", "enterprise"} {
+			segmentIndex[[2]string{region, tier}] = len(out.Segments)
+			out.Segments = append(out.Segments, segmentImpact{Region: region, Tier: tier})
 		}
-		if b.Eligible {
-			out.Summary.AfterEligible++
-		}
-		if a.Enabled {
-			out.Summary.BeforeEnabled++
-		}
-		if b.Enabled {
-			out.Summary.AfterEnabled++
-		}
-		row := comparisonRow{Subject: s, Before: a, After: b}
-		switch {
-		case a.Enabled && b.Enabled:
-			row.Change = "stayed_enabled"
-			out.Summary.StayedEnabled++
-		case !a.Enabled && b.Enabled:
-			row.Change = "newly_enabled"
-			out.Summary.NewlyEnabled++
-		case a.Enabled && !b.Enabled:
-			row.Change = "removed"
-			out.Summary.Removed++
-		default:
-			row.Change = "stayed_disabled"
-			out.Summary.StayedDisabled++
-		}
+	}
+	for _, subject := range in.Subjects {
+		before, after := evaluate(in.Before, subject), evaluate(in.After, subject)
+		row := comparisonRow{Subject: subject, Before: before, After: after, Change: classify(before, after)}
+		out.Summary.record(row)
+		segment := &out.Segments[segmentIndex[[2]string{subject.Region, subject.Tier}]]
+		segment.SampleSize++
+		segment.Summary.record(row)
 		out.Rows = append(out.Rows, row)
 	}
 	return out, nil

@@ -54,6 +54,20 @@ function drawRows(){
  }
  byId("visible-count").textContent="Showing "+matching.length+" of "+savedReport.sampleSize+" synthetic subjects.";
 }
+function drawSegments(segments){
+ const target=byId("segment-rows");target.replaceChildren();
+ for(const segment of segments){
+  const tr=add(target,"tr","");
+  const label=add(tr,"th",segment.region+" / "+segment.tier);
+  label.scope="row";
+  add(tr,"td",String(segment.sampleSize));
+  const s=segment.summary;
+  add(tr,"td",segment.sampleSize?s.beforeEligible+" / "+s.afterEligible:"—");
+  add(tr,"td",segment.sampleSize?s.beforeEnabled+" / "+s.afterEnabled:"—");
+  add(tr,"td",segment.sampleSize?String(s.newlyEnabled):"—");
+  add(tr,"td",segment.sampleSize?String(s.removed):"—");
+ }
+}
 function drawReport(report){
  byId("scope").textContent=report.sampleSize+" synthetic subjects · "+report.algorithm;
  byId("bucketing").textContent=report.sameBucketing?
@@ -71,13 +85,30 @@ function drawReport(report){
   const item=add(target,"div","","metric");
   add(item,"span",label);add(item,"strong",String(count));
  }
- filter.value="";drawRows();results.hidden=false;
+ drawSegments(report.segments);filter.value="";drawRows();results.hidden=false;
 }
 function validateReport(report,n){
  if(report?.algorithm!=="rolloutlab-sha256-v1"||report.sampleSize!==n||!Array.isArray(report.rows)||report.rows.length!==n||
   typeof report.sameBucketing!=="boolean"||!report.summary)throw Error("Unexpected comparison response.");
  const fields=["beforeEligible","afterEligible","beforeEnabled","afterEnabled","newlyEnabled","removed","stayedEnabled","stayedDisabled"];
  if(fields.some(key=>!Number.isInteger(report.summary[key])||report.summary[key]<0||report.summary[key]>n))throw Error("Unexpected comparison counts.");
+ const regions=["north","south","east","west"],tiers=["free","pro","enterprise"];
+ if(!Array.isArray(report.segments)||report.segments.length!==12)throw Error("Unexpected segment breakdown.");
+ const totals=Object.fromEntries(fields.map(key=>[key,0]));
+ let size=0;
+ for(const [i,segment] of report.segments.entries()){
+  const count=segment?.sampleSize,s=segment?.summary;
+  if(segment?.region!==regions[Math.floor(i/3)]||segment?.tier!==tiers[i%3]||
+   !Number.isInteger(count)||count<0||count>n||!s||
+   fields.some(key=>!Number.isInteger(s[key])||s[key]<0||s[key]>count)||
+   s.beforeEnabled!==s.stayedEnabled+s.removed||s.afterEnabled!==s.stayedEnabled+s.newlyEnabled||
+   s.beforeEnabled>s.beforeEligible||s.afterEnabled>s.afterEligible||
+   s.stayedEnabled+s.stayedDisabled+s.newlyEnabled+s.removed!==count)
+   throw Error("Unexpected segment counts.");
+  size+=count;
+  for(const key of fields)totals[key]+=s[key];
+ }
+ if(size!==n||fields.some(key=>totals[key]!==report.summary[key]))throw Error("Segment totals do not match summary.");
  for(const row of report.rows){
   if(typeof row?.subject?.id!=="string"||!Object.hasOwn(changes,row.change)||
    [row.before,row.after].some(d=>!d||!Number.isInteger(d.bucket)||d.bucket<0||d.bucket>9999||typeof d.eligible!=="boolean"||typeof d.enabled!=="boolean"||!["rule_mismatch","in_rollout","outside_rollout"].includes(d.reason)))
