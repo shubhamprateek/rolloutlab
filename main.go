@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -13,7 +14,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 )
 
@@ -21,6 +24,7 @@ import (
 var assets embed.FS
 
 const maxBody = 128 << 10
+const maxConcurrentComparisons = 8
 
 // Review the token stream before decoding typed fields: Go's default JSON
 // decoder accepts duplicate keys and case-insensitive aliases. Neither is a
@@ -127,9 +131,44 @@ func apiCompare(w http.ResponseWriter, r *http.Request) {
 	jsonResponse(w, 400, map[string]string{"error": err.Error()})
 }
 
+// Limit active comparisons before reading request bodies. A nonblocking decision
+// keeps overloaded clients from acquiring an unbounded queue inside the process.
+// The capacity is per replica, not a distributed rate limit.
+func limitComparisons(next http.Handler, capacity int) http.Handler {
+	slots := make(chan struct{}, capacity)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			next.ServeHTTP(w, r)
+			return
+		}
+		if r.Context().Err() != nil {
+			return
+		}
+		select {
+		case slots <- struct{}{}:
+			defer func() { <-slots }()
+			next.ServeHTTP(w, r)
+		default:
+			// HTTP/1 normally drains small unread request bodies before
+			// responding; close instead so a stalled upload cannot delay 503.
+			if r.ProtoMajor == 1 {
+				w.Header().Set("Connection", "close")
+			}
+			w.Header().Set("Retry-After", "1")
+			jsonResponse(w, http.StatusServiceUnavailable, map[string]string{
+				"error": "Comparison service is busy; retry shortly.",
+			})
+		}
+	})
+}
+
 func routes() http.Handler {
+	return routesWithLimit(maxConcurrentComparisons)
+}
+
+func routesWithLimit(capacity int) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/api/compare", apiCompare)
+	mux.Handle("/api/compare", limitComparisons(http.HandlerFunc(apiCompare), capacity))
 	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "GET" && r.Method != "HEAD" {
 			w.Header().Set("Allow", "GET, HEAD")
@@ -192,5 +231,9 @@ func main() {
 	server := &http.Server{Addr: net.JoinHostPort(*host, *port), Handler: routes(),
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 15 * time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 16 << 10}
 	log.Print("RolloutLab listening on ", server.Addr)
-	log.Fatal(server.ListenAndServe())
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := serveUntilCanceled(ctx, server, server.ListenAndServe, 20*time.Second); err != nil {
+		log.Fatal(err)
+	}
 }

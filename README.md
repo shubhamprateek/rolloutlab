@@ -68,8 +68,12 @@ free/pro/enterprise. Segment totals reconcile to the overall summary. Empty
 segments have zero observations; the dashboard displays a dash rather than
 implying evidence about their population impact. Requests are limited to 128 KiB, 1,000 subjects and bounded nesting.
 Duplicate JSON object keys (including case aliases), duplicate IDs, unknown
-fields, invalid percentages or rules return an error. GET /healthz returns
-process status only. No secrets, authentication or real external integration.
+fields, invalid percentages or rules return an error. Each process admits at most
+eight concurrent POST comparisons (including body reads); excess requests receive
+503 with Retry-After: 1 instead of waiting in a server-side queue. Static assets
+and health checks do not consume comparison slots. SIGTERM or SIGINT stops accepting
+connections and drains active requests for up to 20 seconds before force-closing.
+GET /healthz returns process status only. No secrets, authentication or real external integration.
 
 ## Build and deploy
 
@@ -86,8 +90,9 @@ The stateless container binds to all interfaces (HOST=0.0.0.0), defaults
 to port 8080, and runs as a non-root user. A host can set PORT; for local
 development the default bare process host is loopback. No volume, database,
 third-party credentials or paid dependency is required. If exposed publicly,
-use HTTPS, standard ingress rate limits and resource controls. The app is an
-educational simulator and must not receive real customer data. A sleeping/free
+use HTTPS, standard ingress rate limits and resource controls. The local
+admission limit bounds comparison work per process, not open connections or
+traffic across replicas. The app is an educational simulator and must not receive real customer data. A sleeping/free
 host may introduce cold-start latency; no latency or availability guarantees.
 
 ## Next steps (not implemented)
