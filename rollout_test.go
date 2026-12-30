@@ -167,3 +167,51 @@ func TestSegmentImpactPartitionsSample(t *testing.T) {
 		}
 	}
 }
+
+func TestTargetingCoverageSeparatesRulesFromSampleAndRollout(t *testing.T) {
+	before, after := cfg(0), cfg(10000)
+	before.Rules = []rule{{"region", "north"}}
+	after.Rules = []rule{{"region", "west"}, {"tier", "enterprise"}}
+	subjects := []subject{
+		{"demo-1", "north", "free"},
+		{"demo-2", "north", "free"},
+		{"demo-3", "south", "pro"},
+	}
+	got, err := compare(compareInput{Before: before, After: after, Subjects: subjects})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := coverageReport{
+		Before: targetingCoverage{TargetedSegments: 3, ObservedSegments: 1, UnobservedSegments: 2},
+		After:  targetingCoverage{TargetedSegments: 1, ObservedSegments: 0, UnobservedSegments: 1},
+	}
+	if got.TargetingCoverage != want {
+		t.Fatalf("coverage = %+v, want %+v", got.TargetingCoverage, want)
+	}
+	if got.Summary.BeforeEnabled != 0 || got.Summary.AfterEligible != 0 {
+		t.Fatalf("targeting was confused with rollout or observations: %+v", got.Summary)
+	}
+	for _, seg := range got.Segments {
+		if seg.BeforeTargeted != (seg.Region == "north") ||
+			seg.AfterTargeted != (seg.Region == "west" && seg.Tier == "enterprise") {
+			t.Fatalf("wrong targeting for %+v", seg)
+		}
+		if seg.SampleSize == 0 && seg.Summary != (summary{}) {
+			t.Fatalf("empty segment has observed counts: %+v", seg)
+		}
+	}
+}
+
+func TestTargetingCoverageForCompleteGrid(t *testing.T) {
+	for _, n := range []int{1, 12, 1000} {
+		got, err := compare(compareInput{Before: cfg(0), After: cfg(10000), Subjects: demo(n)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		count := min(n, 12)
+		want := targetingCoverage{TargetedSegments: 12, ObservedSegments: count, UnobservedSegments: 12 - count}
+		if got.TargetingCoverage != (coverageReport{Before: want, After: want}) {
+			t.Fatalf("sample %d: coverage %+v", n, got.TargetingCoverage)
+		}
+	}
+}

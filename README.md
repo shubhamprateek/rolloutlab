@@ -3,8 +3,8 @@
 A full-stack Go feature-flag rollout simulator for release engineering practice.
 Compare two configurations against the same synthetic cohort, discover newly
 enabled/removed IDs, inspect bucket and eligibility decisions, and download a
-local JSON report, including exact rollout impact for each region-and-tier
-intersection. The server never connects to a real feature-flag service,
+local JSON report, including exact sample impact and targeting coverage for each
+region-and-tier intersection. The server never connects to a real feature-flag service,
 stores request bodies, or collects analytics. Use synthetic IDs and values only.
 
 ## Run locally
@@ -66,7 +66,16 @@ ineligible). The `segments` array aggregates the same counts and sample size
 for all 12 region/tier intersections, ordered north/south/east/west then
 free/pro/enterprise. Segment totals reconcile to the overall summary. Empty
 segments have zero observations; the dashboard displays a dash rather than
-implying evidence about their population impact. Requests are limited to 128 KiB, 1,000 subjects and bounded nesting.
+implying evidence about their population impact. Every segment also reports
+`beforeTargeted` and `afterTargeted`, calculated from rules independent of
+sample size and rollout percentage. The additive `targetingCoverage` object
+counts targeted, observed targeted, and unobserved targeted intersections
+for each configuration. A targeted intersection with zero subjects is an
+explicit coverage gap; an excluded intersection is not. For example, a north
+rule matches three intersections even at 0% rollout, and if the sample only
+contains north/free, two of those intersections are unobserved. This is a
+finite synthetic grid diagnostic, not population coverage, a confidence
+interval, or a guarantee. Requests are limited to 128 KiB, 1,000 subjects and bounded nesting.
 Duplicate JSON object keys (including case aliases), duplicate IDs, unknown
 fields, invalid percentages or rules return an error. Each process admits at most
 eight concurrent POST comparisons (including body reads); excess requests receive
@@ -97,6 +106,6 @@ host may introduce cold-start latency; no latency or availability guarantees.
 
 ## Next steps (not implemented)
 
-More targeting operators and segment changes, cohort sampling diagnostics, and
+More targeting operators and segment changes, cohort sampling distribution diagnostics, and
 versioned input/output formats. No production feature flag control plane or
 persistent user history is planned in the MVP.

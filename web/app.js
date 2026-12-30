@@ -66,7 +66,14 @@ function drawSegments(segments){
   add(tr,"td",segment.sampleSize?s.beforeEnabled+" / "+s.afterEnabled:"—");
   add(tr,"td",segment.sampleSize?String(s.newlyEnabled):"—");
   add(tr,"td",segment.sampleSize?String(s.removed):"—");
+  const before=segment.beforeTargeted?"Targeted":"Excluded";
+  const after=segment.afterTargeted?"Targeted":"Excluded";
+  add(tr,"td",before+" / "+after+(segment.sampleSize===0?" · No sample":""));
  }
+}
+function coverageText(label,coverage){
+ return label+": "+coverage.observedSegments+" of "+coverage.targetedSegments+
+  " targeted segments sampled; "+coverage.unobservedSegments+" unobserved.";
 }
 function drawReport(report){
  byId("scope").textContent=report.sampleSize+" synthetic subjects · "+report.algorithm;
@@ -85,6 +92,8 @@ function drawReport(report){
   const item=add(target,"div","","metric");
   add(item,"span",label);add(item,"strong",String(count));
  }
+ byId("coverage-before").textContent=coverageText("Before",report.targetingCoverage.before);
+ byId("coverage-after").textContent=coverageText("After",report.targetingCoverage.after);
  drawSegments(report.segments);filter.value="";drawRows();results.hidden=false;
 }
 function validateReport(report,n){
@@ -95,6 +104,8 @@ function validateReport(report,n){
  const regions=["north","south","east","west"],tiers=["free","pro","enterprise"];
  if(!Array.isArray(report.segments)||report.segments.length!==12)throw Error("Unexpected segment breakdown.");
  const totals=Object.fromEntries(fields.map(key=>[key,0]));
+ const coverage={before:{targetedSegments:0,observedSegments:0,unobservedSegments:0},
+  after:{targetedSegments:0,observedSegments:0,unobservedSegments:0}};
  let size=0;
  for(const [i,segment] of report.segments.entries()){
   const count=segment?.sampleSize,s=segment?.summary;
@@ -105,10 +116,22 @@ function validateReport(report,n){
    s.beforeEnabled>s.beforeEligible||s.afterEnabled>s.afterEligible||
    s.stayedEnabled+s.stayedDisabled+s.newlyEnabled+s.removed!==count)
    throw Error("Unexpected segment counts.");
+  for(const [side,targeted] of [["before",segment.beforeTargeted],["after",segment.afterTargeted]]){
+   if(typeof targeted!=="boolean"||s[side+"Eligible"]!==(targeted?count:0))throw Error("Unexpected targeting coverage.");
+   if(targeted){
+    coverage[side].targetedSegments++;
+    coverage[side][count>0?"observedSegments":"unobservedSegments"]++;
+   }
+  }
   size+=count;
   for(const key of fields)totals[key]+=s[key];
  }
  if(size!==n||fields.some(key=>totals[key]!==report.summary[key]))throw Error("Segment totals do not match summary.");
+ for(const side of ["before","after"]){
+  const actual=report.targetingCoverage?.[side],expected=coverage[side];
+  if(!actual||Object.keys(expected).some(key=>actual[key]!==expected[key]))
+   throw Error("Targeting coverage does not match segments.");
+ }
  for(const row of report.rows){
   if(typeof row?.subject?.id!=="string"||!Object.hasOwn(changes,row.change)||
    [row.before,row.after].some(d=>!d||!Number.isInteger(d.bucket)||d.bucket<0||d.bucket>9999||typeof d.eligible!=="boolean"||typeof d.enabled!=="boolean"||!["rule_mismatch","in_rollout","outside_rollout"].includes(d.reason)))
