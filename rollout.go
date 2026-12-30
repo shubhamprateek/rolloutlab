@@ -68,21 +68,49 @@ type summary struct {
 // A segment is one intersection of region and tier, including empty segments.
 // The fixed ordering makes reports stable and easy to diff across runs.
 type segmentImpact struct {
-	Region     string  `json:"region"`
-	Tier       string  `json:"tier"`
-	SampleSize int     `json:"sampleSize"`
-	Summary    summary `json:"summary"`
+	Region         string  `json:"region"`
+	Tier           string  `json:"tier"`
+	SampleSize     int     `json:"sampleSize"`
+	BeforeTargeted bool    `json:"beforeTargeted"`
+	AfterTargeted  bool    `json:"afterTargeted"`
+	Summary        summary `json:"summary"`
+}
+
+// Coverage describes the finite synthetic targeting grid, not population
+// coverage or statistical confidence. Targeting is independent of percentage.
+type targetingCoverage struct {
+	TargetedSegments   int `json:"targetedSegments"`
+	ObservedSegments   int `json:"observedSegments"`
+	UnobservedSegments int `json:"unobservedSegments"`
+}
+
+func (c *targetingCoverage) record(targeted bool, sampleSize int) {
+	if !targeted {
+		return
+	}
+	c.TargetedSegments++
+	if sampleSize > 0 {
+		c.ObservedSegments++
+	} else {
+		c.UnobservedSegments++
+	}
+}
+
+type coverageReport struct {
+	Before targetingCoverage `json:"before"`
+	After  targetingCoverage `json:"after"`
 }
 
 type report struct {
-	Algorithm     string          `json:"algorithm"`
-	Before        config          `json:"before"`
-	After         config          `json:"after"`
-	SampleSize    int             `json:"sampleSize"`
-	SameBucketing bool            `json:"sameBucketing"`
-	Summary       summary         `json:"summary"`
-	Rows          []comparisonRow `json:"rows"`
-	Segments      []segmentImpact `json:"segments"`
+	Algorithm         string          `json:"algorithm"`
+	Before            config          `json:"before"`
+	After             config          `json:"after"`
+	SampleSize        int             `json:"sampleSize"`
+	SameBucketing     bool            `json:"sameBucketing"`
+	Summary           summary         `json:"summary"`
+	Rows              []comparisonRow `json:"rows"`
+	Segments          []segmentImpact `json:"segments"`
+	TargetingCoverage coverageReport  `json:"targetingCoverage"`
 }
 
 func allowedValue(attribute, value string) bool {
@@ -157,18 +185,27 @@ func bucket(c config, id string) int {
 	return int(high)
 }
 
-func evaluate(c config, s subject) decision {
-	out := decision{Bucket: bucket(c, s.ID)}
+// failedRule returns the first mismatched targeting attribute, or empty on a match.
+// Reuse it for both actual subjects and synthetic segment diagnostics.
+func failedRule(c config, region, tier string) string {
 	for _, r := range c.Rules {
-		value := s.Region
+		value := region
 		if r.Attribute == "tier" {
-			value = s.Tier
+			value = tier
 		}
 		if value != r.Equals {
-			out.Reason = "rule_mismatch"
-			out.FailedRule = r.Attribute
-			return out
+			return r.Attribute
 		}
+	}
+	return ""
+}
+
+func evaluate(c config, s subject) decision {
+	out := decision{Bucket: bucket(c, s.ID)}
+	if failed := failedRule(c, s.Region, s.Tier); failed != "" {
+		out.Reason = "rule_mismatch"
+		out.FailedRule = failed
+		return out
 	}
 	out.Eligible = true
 	out.Enabled = out.Bucket < *c.BasisPoints
@@ -228,7 +265,11 @@ func compare(in compareInput) (report, error) {
 	for _, region := range []string{"north", "south", "east", "west"} {
 		for _, tier := range []string{"free", "pro", "enterprise"} {
 			segmentIndex[[2]string{region, tier}] = len(out.Segments)
-			out.Segments = append(out.Segments, segmentImpact{Region: region, Tier: tier})
+			out.Segments = append(out.Segments, segmentImpact{
+				Region: region, Tier: tier,
+				BeforeTargeted: failedRule(in.Before, region, tier) == "",
+				AfterTargeted:  failedRule(in.After, region, tier) == "",
+			})
 		}
 	}
 	for _, subject := range in.Subjects {
@@ -239,6 +280,10 @@ func compare(in compareInput) (report, error) {
 		segment.SampleSize++
 		segment.Summary.record(row)
 		out.Rows = append(out.Rows, row)
+	}
+	for _, segment := range out.Segments {
+		out.TargetingCoverage.Before.record(segment.BeforeTargeted, segment.SampleSize)
+		out.TargetingCoverage.After.record(segment.AfterTargeted, segment.SampleSize)
 	}
 	return out, nil
 }
