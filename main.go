@@ -98,14 +98,34 @@ func jsonResponse(w http.ResponseWriter, status int, v any) {
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(v)
 }
+
+// Reject before consuming the upload. HTTP/1 normally drains unread small
+// bodies both before writing a response and when the request finishes. A
+// response Connection: close header prevents the former, but not the latter.
+// Expire only the read deadline on this non-reusable connection; leave writes
+// and admitted uploads alone. HTTP/2 uses independent streams instead.
+func rejectUnreadComparison(w http.ResponseWriter, r *http.Request, status int, message string) {
+	if r.ProtoMajor == 1 && (r.ContentLength != 0 || status == http.StatusServiceUnavailable) {
+		w.Header().Set("Connection", "close")
+		if r.ContentLength != 0 {
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now())
+		}
+	}
+	jsonResponse(w, status, map[string]string{"error": message})
+}
+
 func apiCompare(w http.ResponseWriter, r *http.Request) {
 	if r.Method != "POST" {
 		w.Header().Set("Allow", "POST")
-		jsonResponse(w, 405, map[string]string{"error": "Use POST"})
+		rejectUnreadComparison(w, r, http.StatusMethodNotAllowed, "Use POST")
 		return
 	}
 	if media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || media != "application/json" {
-		jsonResponse(w, 415, map[string]string{"error": "Use application/json"})
+		rejectUnreadComparison(w, r, http.StatusUnsupportedMediaType, "Use application/json")
+		return
+	}
+	if r.ContentLength > maxBody {
+		rejectUnreadComparison(w, r, http.StatusRequestEntityTooLarge, "Request must be at most 128 KiB")
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
@@ -149,15 +169,8 @@ func limitComparisons(next http.Handler, capacity int) http.Handler {
 			defer func() { <-slots }()
 			next.ServeHTTP(w, r)
 		default:
-			// HTTP/1 normally drains small unread request bodies before
-			// responding; close instead so a stalled upload cannot delay 503.
-			if r.ProtoMajor == 1 {
-				w.Header().Set("Connection", "close")
-			}
 			w.Header().Set("Retry-After", "1")
-			jsonResponse(w, http.StatusServiceUnavailable, map[string]string{
-				"error": "Comparison service is busy; retry shortly.",
-			})
+			rejectUnreadComparison(w, r, http.StatusServiceUnavailable, "Comparison service is busy; retry shortly.")
 		}
 	})
 }
