@@ -79,7 +79,11 @@ interval, or a guarantee. Requests are limited to 128 KiB, 1,000 subjects and bo
 Duplicate JSON object keys (including case aliases), duplicate IDs, unknown
 fields, invalid percentages or rules return an error. Each process admits at most
 eight concurrent POST comparisons (including body reads); excess requests receive
-503 with Retry-After: 1 instead of waiting in a server-side queue. Static assets
+503 with Retry-After: 1 instead of waiting in a server-side queue. HTTP/1
+comparisons rejected before the upload is read (overload, wrong method or
+media type, declared oversized bodies) close unread connections without
+draining stalled bodies; accepted uploads keep their normal read timeout.
+Chunked accepted uploads remain subject to the same 128 KiB limit. Static assets
 and health checks do not consume comparison slots. SIGTERM or SIGINT stops accepting
 connections and drains active requests for up to 20 seconds before force-closing.
 GET /healthz returns process status only. No secrets, authentication or real external integration.
