@@ -102,15 +102,16 @@ type coverageReport struct {
 }
 
 type report struct {
-	Algorithm         string          `json:"algorithm"`
-	Before            config          `json:"before"`
-	After             config          `json:"after"`
-	SampleSize        int             `json:"sampleSize"`
-	SameBucketing     bool            `json:"sameBucketing"`
-	Summary           summary         `json:"summary"`
-	Rows              []comparisonRow `json:"rows"`
-	Segments          []segmentImpact `json:"segments"`
-	TargetingCoverage coverageReport  `json:"targetingCoverage"`
+	Algorithm          string             `json:"algorithm"`
+	Before             config             `json:"before"`
+	After              config             `json:"after"`
+	SampleSize         int                `json:"sampleSize"`
+	SameBucketing      bool               `json:"sameBucketing"`
+	Summary            summary            `json:"summary"`
+	Rows               []comparisonRow    `json:"rows"`
+	Segments           []segmentImpact    `json:"segments"`
+	TargetingCoverage  coverageReport     `json:"targetingCoverage"`
+	BucketDistribution bucketDistribution `json:"bucketDistribution"`
 }
 
 func allowedValue(attribute, value string) bool {
@@ -259,8 +260,9 @@ func compare(in compareInput) (report, error) {
 		return report{}, err
 	}
 	out := report{Algorithm: algorithm, Before: in.Before, After: in.After, SampleSize: len(in.Subjects),
-		SameBucketing: in.Before.FlagKey == in.After.FlagKey && in.Before.CohortVersion == in.After.CohortVersion,
-		Rows:          make([]comparisonRow, 0, len(in.Subjects))}
+		SameBucketing:      in.Before.FlagKey == in.After.FlagKey && in.Before.CohortVersion == in.After.CohortVersion,
+		Rows:               make([]comparisonRow, 0, len(in.Subjects)),
+		BucketDistribution: newBucketDistribution()}
 	segmentIndex := make(map[[2]string]int, 12)
 	for _, region := range []string{"north", "south", "east", "west"} {
 		for _, tier := range []string{"free", "pro", "enterprise"} {
@@ -276,6 +278,7 @@ func compare(in compareInput) (report, error) {
 		before, after := evaluate(in.Before, subject), evaluate(in.After, subject)
 		row := comparisonRow{Subject: subject, Before: before, After: after, Change: classify(before, after)}
 		out.Summary.record(row)
+		out.BucketDistribution.record(row)
 		segment := &out.Segments[segmentIndex[[2]string{subject.Region, subject.Tier}]]
 		segment.SampleSize++
 		segment.Summary.record(row)

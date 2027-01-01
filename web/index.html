@@ -32,6 +32,10 @@
 <h3>Targeting coverage</h3>
 <p id="coverage-before"></p><p id="coverage-after"></p>
 <p class="muted">Targeted means the rules match a region and tier, even at 0% rollout. A targeted segment with no subjects is a coverage gap in this sample, not a prediction about real users.</p>
+<h3>Sample bucket distribution</h3>
+<p id="bucket-changes"></p>
+<p class="muted">Each range counts synthetic subjects, including collisions. Eligible and enabled are subsets of sampled subjects. A zero shows no observations in that range, not evidence about a real population. Rollout limits can split a range; exact decisions use individual buckets.</p>
+<div class="table-wrap" tabindex="0" aria-label="Scrollable bucket distribution table"><table><thead><tr><th scope="col">Bucket range</th><th scope="col">Sampled before / after</th><th scope="col">Eligible before / after</th><th scope="col">Enabled before / after</th></tr></thead><tbody id="distribution-rows"></tbody></table></div>
 <h3>Impact by region and tier</h3>
 <p class="muted">Each subject appears in exactly one segment. Empty segments have no observed subjects; they do not imply zero population impact.</p>
 <div class="table-wrap" tabindex="0" aria-label="Scrollable region and tier impact table"><table><thead><tr><th scope="col">Segment</th><th scope="col">Sample</th><th scope="col">Eligible before / after</th><th scope="col">Enabled before / after</th><th scope="col">Newly enabled</th><th scope="col">Removed</th><th scope="col">Targeting before / after</th></tr></thead><tbody id="segment-rows"></tbody></table></div>

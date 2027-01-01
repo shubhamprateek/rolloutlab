@@ -75,6 +75,52 @@ function coverageText(label,coverage){
  return label+": "+coverage.observedSegments+" of "+coverage.targetedSegments+
   " targeted segments sampled; "+coverage.unobservedSegments+" unobserved.";
 }
+function drawDistribution(report){
+ const distribution=report.bucketDistribution,target=byId("distribution-rows");
+ target.replaceChildren();
+ byId("bucket-changes").textContent=distribution.changedBucket+" of "+report.sampleSize+
+  " synthetic subjects changed exact bucket (including moves within one range).";
+ for(const range of distribution.ranges){
+  const tr=add(target,"tr","");
+  add(tr,"th",range.startInclusive+"–"+(range.endExclusive-1)).scope="row";
+  for(const key of ["sampled","eligible","enabled"])
+   add(tr,"td",range.before[key]+" / "+range.after[key]);
+ }
+}
+function validateDistribution(report){
+ const d=report.bucketDistribution;
+ if(!d||!Array.isArray(d.ranges)||d.ranges.length!==10)
+  throw Error("Unexpected bucket distribution.");
+ const makeCounts=()=>({sampled:0,eligible:0,enabled:0});
+ const expected=Array.from({length:10},()=>({before:makeCounts(),after:makeCounts()}));
+ let changed=0;
+ for(const row of report.rows){
+  if(row.before.bucket!==row.after.bucket)changed++;
+  for(const side of ["before","after"]){
+   const decision=row[side],counts=expected[Math.floor(decision.bucket/1000)][side];
+   counts.sampled++;
+   if(decision.eligible)counts.eligible++;
+   if(decision.enabled)counts.enabled++;
+  }
+ }
+ if(d.changedBucket!==changed||(report.sameBucketing&&changed!==0))
+  throw Error("Bucket changes do not match subject decisions.");
+ for(const [i,range] of d.ranges.entries()){
+  if(range?.startInclusive!==i*1000||range.endExclusive!==(i+1)*1000)
+   throw Error("Unexpected bucket range.");
+  for(const side of ["before","after"]){
+   if(!range[side]||Object.keys(expected[i][side]).some(key=>range[side][key]!==expected[i][side][key]))
+    throw Error("Bucket distribution does not match subject decisions.");
+  }
+ }
+ for(const side of ["before","after"]){
+  for(const key of ["eligible","enabled"]){
+   const total=expected.reduce((sum,range)=>sum+range[side][key],0);
+   if(total!==report.summary[side+(key==="eligible"?"Eligible":"Enabled")])
+    throw Error("Bucket totals do not match summary.");
+  }
+ }
+}
 function drawReport(report){
  byId("scope").textContent=report.sampleSize+" synthetic subjects · "+report.algorithm;
  byId("bucketing").textContent=report.sameBucketing?
@@ -94,7 +140,7 @@ function drawReport(report){
  }
  byId("coverage-before").textContent=coverageText("Before",report.targetingCoverage.before);
  byId("coverage-after").textContent=coverageText("After",report.targetingCoverage.after);
- drawSegments(report.segments);filter.value="";drawRows();results.hidden=false;
+ drawDistribution(report);drawSegments(report.segments);filter.value="";drawRows();results.hidden=false;
 }
 function validateReport(report,n){
  if(report?.algorithm!=="rolloutlab-sha256-v1"||report.sampleSize!==n||!Array.isArray(report.rows)||report.rows.length!==n||
@@ -134,9 +180,10 @@ function validateReport(report,n){
  }
  for(const row of report.rows){
   if(typeof row?.subject?.id!=="string"||!Object.hasOwn(changes,row.change)||
-   [row.before,row.after].some(d=>!d||!Number.isInteger(d.bucket)||d.bucket<0||d.bucket>9999||typeof d.eligible!=="boolean"||typeof d.enabled!=="boolean"||!["rule_mismatch","in_rollout","outside_rollout"].includes(d.reason)))
+   [row.before,row.after].some(d=>!d||!Number.isInteger(d.bucket)||d.bucket<0||d.bucket>9999||typeof d.eligible!=="boolean"||typeof d.enabled!=="boolean"||(d.enabled&&!d.eligible)||!["rule_mismatch","in_rollout","outside_rollout"].includes(d.reason)))
    throw Error("Unexpected subject decision.");
  }
+ validateDistribution(report);
 }
 form.addEventListener("input",()=>{invalidate();setStatus("Inputs changed. Compare to refresh the result.");});
 byId("generate").addEventListener("click",generate);

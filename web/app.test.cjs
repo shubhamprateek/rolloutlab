@@ -28,6 +28,10 @@ function report(payload){
  return {algorithm:"rolloutlab-sha256-v1",sampleSize:n,sameBucketing:true,
   summary:{beforeEligible:n,afterEligible:n,beforeEnabled:n,afterEnabled:n,newlyEnabled:0,removed:0,stayedEnabled:n,stayedDisabled:0},
   targetingCoverage:{before:coverage,after:{...coverage}},
+  bucketDistribution:{changedBucket:0,ranges:Array.from({length:10},(_,i)=>{
+   const counts={sampled:i===0?n:0,eligible:i===0?n:0,enabled:i===0?n:0};
+   return {startInclusive:i*1000,endExclusive:(i+1)*1000,before:counts,after:{...counts}};
+  })},
   segments:["north","south","east","west"].flatMap(region=>["free","pro","enterprise"].map(tier=>{
    const k=subjects.filter(s=>s.region===region&&s.tier===tier).length;
    return {region,tier,sampleSize:k,beforeTargeted:true,afterTargeted:true,summary:{beforeEligible:k,afterEligible:k,beforeEnabled:k,afterEnabled:k,newlyEnabled:0,removed:0,stayedEnabled:k,stayedDisabled:0}};
@@ -45,6 +49,11 @@ test("local generator and exact decimal percentage, filter and export",async()=>
  assert.equal(JSON.parse(payload).after.basisPoints,10000);
  assert.equal(h.get("results").hidden,false,h.get("status").textContent);
  assert.equal(h.get("rows").children.length,10);
+ const ranges=h.get("distribution-rows").children;
+ assert.equal(ranges.length,10);
+ assert.deepEqual(ranges[0].children.map(e=>e.textContent),["0–999","10 / 10","10 / 10","10 / 10"]);
+ assert.deepEqual(ranges[9].children.map(e=>e.textContent),["9000–9999","0 / 0","0 / 0","0 / 0"]);
+ assert.match(h.get("bucket-changes").textContent,/^0 of 10/);
  const segments=h.get("segment-rows").children;
  assert.equal(segments.length,12);
  assert.equal(segments[0].children[0].textContent,"north / free");
@@ -112,4 +121,41 @@ test("rejects inconsistent coverage and renders targeted vs excluded empty segme
  await broken.submit();
  assert.equal(broken.get("results").hidden,true);
  assert.match(broken.get("status").textContent,/Targeting coverage does not match segments/);
+});
+
+test("distribution handles exact moves including within the same range",async()=>{
+ const h=harness(async(url,r)=>{
+  const actual=report(r.body);
+  actual.sameBucketing=false;
+  actual.rows[0].after={...actual.rows[0].after,bucket:999};
+  actual.rows[1].after={...actual.rows[1].after,bucket:1000};
+  actual.bucketDistribution.changedBucket=2;
+  actual.bucketDistribution.ranges[0].after={sampled:9,eligible:9,enabled:9};
+  actual.bucketDistribution.ranges[1].after={sampled:1,eligible:1,enabled:1};
+  return {ok:true,text:async()=>JSON.stringify(actual)};
+ });
+ h.get("after-version").value="v2";
+ await h.submit();
+ assert.equal(h.get("results").hidden,false,h.get("status").textContent);
+ assert.match(h.get("bucket-changes").textContent,/^2 of 10/);
+ assert.deepEqual(h.get("distribution-rows").children[1].children.map(e=>e.textContent),["1000–1999","0 / 1","0 / 1","0 / 1"]);
+});
+test("malformed distribution is not rendered or exported",async()=>{
+ for(const corrupt of [
+  x=>delete x.bucketDistribution,
+  x=>x.bucketDistribution.ranges[0].endExclusive=999,
+  x=>x.bucketDistribution.ranges[0].before.eligible--,
+  x=>x.bucketDistribution.changedBucket=1,
+  x=>x.bucketDistribution.ranges.pop()
+ ]){
+  const h=harness(async(url,r)=>{
+   const actual=report(r.body);corrupt(actual);
+   return {ok:true,text:async()=>JSON.stringify(actual)};
+  });
+  await h.submit();
+  assert.equal(h.get("results").hidden,true);
+  assert.match(h.get("status").textContent,/bucket/i);
+  h.get("download").listeners.click();
+  assert.equal(h.downloads(),0);
+ }
 });
