@@ -88,6 +88,24 @@ and health checks do not consume comparison slots. SIGTERM or SIGINT stops accep
 connections and drains active requests for up to 20 seconds before force-closing.
 GET /healthz returns process status only. No secrets, authentication or real external integration.
 
+## Bucket distribution diagnostics
+
+The additive `bucketDistribution` object reports ten ordered, half-open
+ranges of width 1,000, covering buckets 0 through 9,999. Before and after
+each include sampled, eligible and enabled subject counts. Every subject
+counts exactly once on each side, even if two subjects share a bucket.
+The counts reconcile to the sample and existing summary. `changedBucket`
+counts subjects whose exact hash bucket changed, including moves within
+the same range; a namespace change can still leave individual buckets
+unchanged. Changing rules or rollout thresholds alone never changes buckets.
+
+The dashboard displays the exact counts in a scrollable table and the report
+download includes them. Empty ranges mean only that the submitted sample
+has no subjects there. The ranges are descriptive, not a statistical
+uniformity test, population estimate, or recommended rollout threshold.
+The rollout decision still compares each individual bucket against the
+exact basis-point limit, even if the limit falls inside a range.
+
 ## Build and deploy
 
 ```sh
@@ -110,6 +128,6 @@ host may introduce cold-start latency; no latency or availability guarantees.
 
 ## Next steps (not implemented)
 
-More targeting operators and segment changes, cohort sampling distribution diagnostics, and
-versioned input/output formats. No production feature flag control plane or
-persistent user history is planned in the MVP.
+More targeting operators and segment changes, and versioned input/output
+formats. No production feature flag control plane or persistent user history
+is planned in the MVP.
